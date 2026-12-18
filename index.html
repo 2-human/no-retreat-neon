@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>No Retreat, No Surrender</title>
+<meta name="description" content="A neon sign that lights up line by line, on loop.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="No Retreat">
+<meta property="og:title" content="No Retreat, No Surrender">
+<meta property="og:description" content="A neon sign that lights up line by line, on loop.">
+<meta property="og:image" content="assets/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="preload" as="image" href="assets/base.jpg">
+<style>
+  :root { --ui: rgba(255,255,255,.72); }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  body { width: 100vw; height: 100vh; height: 100dvh; display: grid; place-items: center; }
+  /* The sign is square: it fills the shorter side of any screen, centred on black. */
+  canvas {
+    width: min(100vw, 100vh); height: min(100vw, 100vh);
+    width: min(100dvw, 100dvh); height: min(100dvw, 100dvh);
+    display: block; opacity: 0; transition: opacity .6s ease;
+  }
+  canvas.ready { opacity: 1; }
+  .ui {
+    position: fixed; display: flex; gap: 8px;
+    right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
+    transition: opacity .4s ease;
+  }
+  body.idle .ui { opacity: 0; pointer-events: none; }
+  body.idle { cursor: none; }
+  button {
+    display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+    color: var(--ui); background: rgba(20,20,20,.7); border: 1px solid rgba(255,255,255,.14);
+    border-radius: 10px; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  button:hover, button:focus-visible { color: #fff; border-color: rgba(255,255,255,.35); outline: none; }
+  button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  [hidden] { display: none !important; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<canvas id="sign" role="img" aria-label="Neon sign reading NO, RETREAT, NO, SURRENDER. Each line flickers on in turn, then the sign switches off and starts again."></canvas>
+
+<div class="ui">
+  <button id="play" type="button" aria-label="Pause">
+    <svg id="icon-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg>
+    <svg id="icon-play" viewBox="0 0 24 24" hidden><path d="M7 5l12 7-12 7z"/></svg>
+  </button>
+  <button id="fs" type="button" aria-label="Full screen">
+    <svg id="icon-enter" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    <svg id="icon-exit" viewBox="0 0 24 24" hidden><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+  </button>
+</div>
+<p class="sr" aria-live="polite" id="status"></p>
+
+<script>
+// Timeline in seconds. Each line: start time, flicker steps [duration, brightness], warm-up ramp, then on.
+const TL = {"loop": 9.0, "start": [0.7, 1.7, 2.7, 3.7],
+  "flicker": [[[0.05, 0.9], [0.07, 0], [0.04, 0.6], [0.16, 0], [0.06, 1], [0.05, 0.25]],
+              [[0.04, 0.7], [0.1, 0], [0.05, 1], [0.04, 0.1], [0.03, 0.8], [0.12, 0]],
+              [[0.06, 1], [0.05, 0], [0.03, 0.5], [0.18, 0], [0.04, 0.9], [0.04, 0.3]],
+              [[0.03, 0.6], [0.08, 0], [0.06, 1], [0.05, 0.2], [0.05, 1], [0.14, 0], [0.03, 0.7], [0.05, 0]]],
+  "warm": 0.35, "glitch": [3, 6.1, [[0.04, 0.35], [0.06, 1], [0.03, 0.5]]], "off": 7.7};
+
+function level(i, t) {
+  t = t % TL.loop;
+  if (t >= TL.off) { const d = t - TL.off; return d < 0.15 ? [0.6, 1, 0.3][Math.floor(d / 0.05)] : 0; }
+  const s = TL.start[i]; if (t < s) return 0;
+  let d = t - s;
+  for (const [dur, v] of TL.flicker[i]) { if (d < dur) return v; d -= dur; }
+  if (d < TL.warm) return 0.35 + 0.65 * Math.pow(d / TL.warm, 0.6);
+  if (TL.glitch[0] === i) {
+    let g = t - TL.glitch[1];
+    for (const [dur, v] of TL.glitch[2]) { if (g >= 0 && g < dur) return v; g -= dur; }
+  }
+  return 1;
+}
+
+const canvas = document.getElementById('sign');
+const ctx = canvas.getContext('2d');
+const SRC_SIZE = 1445;                       // native size of the layer images
+const imgs = ['base', 'line1', 'line2', 'line3', 'line4'].map(n => { const i = new Image(); i.src = `assets/${n}.jpg`; return i; });
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t0 = null, paused = false, pausedAt = 0, lastT = 0;
+
+function resize() {
+  const css = canvas.getBoundingClientRect().width;
+  const px = Math.min(SRC_SIZE, Math.round(css * (window.devicePixelRatio || 1)));
+  if (canvas.width !== px) { canvas.width = canvas.height = px; draw(lastT); }
+}
+
+function draw(t) {
+  if (!canvas.classList.contains('ready')) return;
+  const s = canvas.width;
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.drawImage(imgs[0], 0, 0, s, s);
+  ctx.globalCompositeOperation = 'lighter';  // light adds up, like real neon
+  for (let i = 0; i < 4; i++) {
+    const a = still ? 1 : level(i, t);
+    if (a > 0) { ctx.globalAlpha = a; ctx.drawImage(imgs[i + 1], 0, 0, s, s); }
+  }
+}
+
+function frame(now) {
+  if (t0 === null) t0 = now;
+  if (!paused) { lastT = (now - t0) / 1000; draw(lastT); }
+  if (!still) requestAnimationFrame(frame);
+}
+
+Promise.all(imgs.map(i => i.decode())).then(() => {
+  canvas.classList.add('ready');
+  resize();
+  requestAnimationFrame(frame);
+});
+new ResizeObserver(resize).observe(canvas);
+
+// --- Controls
+const $ = id => document.getElementById(id);
+const status = $('status');
+
+function setPaused(p) {
+  paused = p; const now = performance.now();
+  if (p) pausedAt = now; else if (t0 !== null) t0 += now - pausedAt;
+  $('icon-pause').hidden = p; $('icon-play').hidden = !p;
+  $('play').setAttribute('aria-label', p ? 'Play' : 'Pause');
+  status.textContent = p ? 'Paused' : 'Playing';
+}
+$('play').onclick = () => setPaused(!paused);
+if (still) $('play').hidden = true;
+
+const fsEl = document.documentElement;
+const canFs = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function toggleFs() {
+  if (isFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl);
+}
+if (!canFs) $('fs').hidden = true;           // iPhone Safari: use Add to Home Screen instead
+$('fs').onclick = toggleFs;
+function onFsChange() {
+  const on = isFs();
+  $('icon-enter').hidden = on; $('icon-exit').hidden = !on;
+  $('fs').setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+  keepAwake();
+}
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') toggleFs();
+  else if (e.key === ' ' && e.target === document.body) { e.preventDefault(); setPaused(!paused); }
+  wake();
+});
+canvas.addEventListener('dblclick', () => canFs && toggleFs());
+
+// Hide the buttons (and cursor) when nobody is touching anything
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add('idle'), 2500);
+}
+['pointermove', 'pointerdown', 'touchstart'].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
+wake();
+
+// Keep the screen on while the sign is showing, where the browser allows it
+let lock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible' && !lock) {
+    lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; });
+  } } catch (_) {}
+}
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerdown', keepAwake, { once: true });
+keepAwake();
+</script>
+</body>
+</html>
